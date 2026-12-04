@@ -51,8 +51,13 @@ work:
   checked against an independent answer rather than its own output.
 - Testing used a fake CRM seeded from a snapshot, so no exploratory writes touched the real sandbox. The
   first real write is my own first approval.
-- I reviewed the judgement calls myself (Kettering survivor, Sandusky, cosmetic renames, PO-box street)
-  and approved or rejected each proposal in the app.
+- Claude Code then ran the pipeline against the real sandbox and, at my direction, applied 29 of the 31
+  proposals through the same executor the review app uses. It did the first PATCH, the first create and
+  the first CHOW one at a time and inspected each before batching the rest. It then re-ran the pipeline to
+  confirm nothing was re-proposed and audited the end state directly from the CRM (`docs/RUN_LOG.md`).
+  I held back two proposals, which I approve and reject on camera in the demo.
+- _TODO: add which judgement calls you checked yourself (Kettering survivor, Sandusky, cosmetic renames,
+  PO-box street) and anything you would have decided differently._
 
 ## What I'd build next
 

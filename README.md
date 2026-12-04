@@ -132,6 +132,10 @@ so a rep looking at the account in the CRM can see why it changed.
 | Create | Bellhaven of Batavia, Bellhaven of Carlisle, Amberly Manor (Hudson OH), Bellhaven at Union Square |
 | Flag: not on website | Bellhaven Care Center of Alliance, Bellhaven of Coldwater |
 
+**Applied:** 29 of these are now in the sandbox CRM; 2 are left pending for the recorded demo. See
+[`docs/RUN_LOG.md`](docs/RUN_LOG.md) for every decision, the created account ids, and an end-state audit read
+back from the CRM.
+
 The other 12 locations match cleanly. The **All website locations** page lists all 35 with their signals.
 The test suite approves all 31 against the fake CRM and asserts that the next run proposes **nothing** and that
 every location ends with exactly one current account under Bellhaven.
