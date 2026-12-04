@@ -1,0 +1,135 @@
+{% macro yesno(v) -%}
+  {%- if v is none -%}<span class="sig sig-na">–</span>
+  {%- elif v -%}<span class="sig sig-ok">✓</span>
+  {%- else -%}<span class="sig sig-no">✗</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro account_link(account_id) -%}
+  {%- if account_id and account_id != '$new' -%}
+    <a class="mono" href="{{ crm_url(account_id) }}" target="_blank" rel="noopener">{{ account_id }}</a>
+  {%- else -%}<span class="mono">(new)</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro evidence(p) %}
+  {% set ev = p.evidence %}
+  {% if ev.notes %}
+    <ul class="notes">{% for n in ev.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if ev.sop %}
+    <div class="sop {{ 'sop-protected' if ev.sop.protected else 'sop-clear' }}">
+      <b>Billing SOP check</b> · lifetime revenue {{ money(ev.sop.lifetime_revenue) }} · outstanding AR {{ money(ev.sop.outstanding_ar) }}
+      <div>{{ ev.sop.decision }}</div>
+    </div>
+  {% endif %}
+
+  <div class="evgrid">
+    {% if ev.location %}
+      {% set loc = ev.location %}
+      <section class="evcol">
+        <h4>Website listing</h4>
+        <dl>
+          <dt>Name</dt><dd><a href="{{ loc.url }}" target="_blank" rel="noopener">{{ loc.name }} ↗</a></dd>
+          <dt>Address</dt><dd>{{ loc.street }}, {{ loc.city }}, {{ loc.state }} {{ loc.zip }}</dd>
+          <dt>Care offerings</dt><dd>{{ loc.care_offerings|join(', ') }}</dd>
+          <dt>Phone</dt><dd>{{ loc.phone }}</dd>
+          <dt>Administrator</dt><dd>{{ loc.administrator }}</dd>
+          <dt>In directory?</dt><dd>{{ 'yes' if loc.in_directory else 'no (linked from ' ~ loc.found_on|join(', ') ~ ')' }}</dd>
+        </dl>
+      </section>
+    {% endif %}
+    {% for a in ev.accounts %}
+      <section class="evcol">
+        <h4>CRM · {{ a.role or 'account' }}</h4>
+        <dl>
+          <dt>Account</dt><dd>{{ a.name }} · {{ account_link(a.account_id) }}</dd>
+          <dt>Parent</dt><dd>{{ a.parent_name or '(none)' }}</dd>
+          <dt>Address</dt><dd>{{ a.billing_street }}, {{ a.billing_city }}, {{ a.billing_state }} {{ a.billing_zip }}</dd>
+          <dt>Care type · status</dt><dd>{{ a.care_type or '–' }} · {{ a.status }}</dd>
+          <dt>Phone</dt><dd>{{ a.phone }}</dd>
+          <dt>Revenue · AR</dt><dd>{{ money(a.lifetime_revenue) }} · {{ money(a.outstanding_ar) }}</dd>
+          {% if a.chow_current_account or a.duplicate_of_account %}
+            <dt>CHOW / dup of</dt><dd>{{ a.chow_current_account or '–' }} / {{ a.duplicate_of_account or '–' }}</dd>
+          {% endif %}
+        </dl>
+      </section>
+    {% endfor %}
+  </div>
+
+  {% if ev.signals %}
+    <h4>Match signals {% if ev.match_method %}<span class="muted">· matched on {{ ev.match_method }}</span>{% endif %}</h4>
+    <table class="signals">
+      {% for s in ev.signals %}<tr><td>{{ yesno(s.ok) }}</td><td>{{ s.label }}</td><td class="muted">{{ s.detail }}</td></tr>{% endfor %}
+    </table>
+  {% endif %}
+
+  {% if ev.near_misses %}
+    <h4>Rejected candidates</h4>
+    <table class="signals">
+      {% for n in ev.near_misses %}
+        <tr><td><span class="sig sig-no">✗</span></td>
+          <td>{{ n.account.name }} · {{ account_link(n.account.account_id) }}<div class="muted">{{ n.account.billing_street }}, {{ n.account.billing_city }}, {{ n.account.billing_state }} · {{ n.account.parent_name or 'no parent' }}</div></td>
+          <td class="muted">name similarity {{ n.name_similarity }} · {{ n.why_rejected }}</td></tr>
+      {% endfor %}
+    </table>
+  {% endif %}
+{% endmacro %}
+
+{% macro card(p, open=false) %}
+<article class="card kind-{{ p.kind }} status-{{ p.status }}" id="p{{ p.id }}">
+  <div class="cardhead">
+    <span class="badge kind">{{ kinds.get(p.kind, p.kind) }}</span>
+    <span class="badge conf-{{ p.confidence }}">{{ p.confidence }} confidence</span>
+    {% if p.status != 'pending' %}<span class="badge st-{{ p.status }}">{{ p.status }}</span>{% endif %}
+    <a class="pid" href="{{ url_for('proposal', pid=p.id) }}">#{{ p.id }}</a>
+  </div>
+  <h3>{{ p.title }}</h3>
+  <p class="summary">{{ p.summary }}</p>
+
+  <table class="changes">
+    <thead><tr><th>Account</th><th>Field</th><th>Current</th><th>Proposed</th></tr></thead>
+    <tbody>
+    {% for c in p.changes %}
+      <tr>
+        {% if loop.first or loop.previtem.account_id != c.account_id %}
+          <td>{{ c.account_name }}<br>{{ account_link(c.account_id) }}</td>
+        {% else %}<td></td>{% endif %}
+        <td class="mono">{{ c.field }}</td>
+        {% if c.before in (none, '') %}<td class="muted">—</td>{% else %}<td class="before">{{ c.before }}</td>{% endif %}
+        <td class="after">{{ c.after }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <details {{ 'open' if open }}>
+    <summary>Evidence</summary>
+    {{ evidence(p) }}
+  </details>
+
+  {% if p.status in ('pending', 'failed') %}
+    <form class="decide" method="post">
+      <input type="hidden" name="next" value="{{ request.full_path }}#p{{ p.id }}">
+      <input type="text" name="comment" placeholder="Optional comment for the audit log">
+      <button class="btn approve" formaction="{{ url_for('approve', pid=p.id) }}">{{ 'Retry' if p.status == 'failed' else 'Approve & write to CRM' }}</button>
+      <button class="btn reject" formaction="{{ url_for('reject', pid=p.id) }}">Reject</button>
+    </form>
+  {% endif %}
+  {% if p.status == 'rejected' %}
+    <form class="decide" method="post" action="{{ url_for('reopen', pid=p.id) }}">
+      <button class="btn reject">Reopen (move back to pending)</button>
+    </form>
+  {% endif %}
+  {% if p.decided_at %}
+    <div class="decision muted">{{ p.status|capitalize }} by {{ p.decided_by }} at {{ p.decided_at }}{% if p.decision_comment %} · “{{ p.decision_comment }}”{% endif %}</div>
+  {% endif %}
+  {% if p.result and (p.result.error or p.result.writes) %}
+    <div class="result {{ 'result-error' if p.result.error or p.result.verify_problems else '' }}">
+      {% if p.result.error %}<b>Error:</b> {{ p.result.error }}{% endif %}
+      {% for w in p.result.writes or [] %}
+        <div>{{ w.op }} {{ account_link(w.account_id or w.reused) }}{% if w.fields %}: {{ w.fields|dictsort|map('first')|join(', ') }}{% endif %}</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</article>
+{% endmacro %}

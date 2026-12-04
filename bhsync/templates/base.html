@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Review queue{% endblock %} · Bellhaven CRM sync</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="dot"></span> Bellhaven CRM sync</div>
+  <nav>
+    <a href="{{ url_for('index') }}">Review queue</a>
+    <a href="{{ url_for('matches') }}">All website locations</a>
+    <a href="{{ site_url }}/communities" target="_blank" rel="noopener">Website ↗</a>
+    <a href="{{ crm_url('') }}" target="_blank" rel="noopener">CRM browser ↗</a>
+  </nav>
+  <div class="runbox">
+    {% if last_run %}
+      <span class="muted">Last run #{{ last_run.id }} · {{ last_run.status }} · {{ last_run.finished_at or last_run.started_at }}</span>
+    {% else %}
+      <span class="muted">No runs yet</span>
+    {% endif %}
+    <form method="post" action="{{ url_for('run') }}"><button class="btn small">Run pipeline now</button></form>
+  </div>
+</header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in messages %}<div class="flash flash-{{ cat }}">{{ msg }}</div>{% endfor %}
+  {% endwith %}
+  {% if last_run and last_run.status == 'failed' %}
+    <div class="flash flash-error">Last run failed: {{ last_run.error }}</div>
+  {% endif %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="muted">Reviewing as <b>{{ reviewer }}</b> · nothing is written to the CRM until you click Approve.</footer>
+</body>
+</html>

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "_card.html" import card with context %}
+{% block content %}
+<div class="tabs">
+  {% for key, label in tabs %}
+    <a class="tab {{ 'active' if tab == key }}" href="{{ url_for('index', status=key) }}">
+      {{ label }}{% if key != 'all' %} <span class="count">{{ counts.get(key, 0) }}</span>{% endif %}
+    </a>
+  {% endfor %}
+</div>
+
+{% if kind_counts %}
+<div class="filters">
+  <a class="chip {{ 'active' if not kind }}" href="{{ url_for('index', status=tab) }}">All kinds</a>
+  {% for k, n in kind_counts|dictsort %}
+    <a class="chip {{ 'active' if kind == k }}" href="{{ url_for('index', status=tab, kind=k) }}">{{ kinds.get(k, k) }} · {{ n }}</a>
+  {% endfor %}
+</div>
+{% endif %}
+
+{% if last_run and last_run.stats %}
+  {% set s = last_run.stats %}
+  <p class="muted runstats">
+    Last good run: {{ s.locations_scraped }} website locations ({{ s.outcomes.get('ok', 0) }} clean matches,
+    {{ s.outcomes.get('needs_fix', 0) }} need fixes, {{ s.outcomes.get('new', 0) }} new) against {{ s.crm_accounts }} CRM accounts.
+    {% if s.not_in_directory %}Found outside the directory: {{ s.not_in_directory|join(', ') }}.{% endif %}
+  </p>
+{% endif %}
+
+{% for p in proposals %}
+  {{ card(p) }}
+{% else %}
+  <div class="empty">Nothing here. {% if tab == 'pending' %}Run the pipeline to look for changes.{% endif %}</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,69 @@
+# Daily Bellhaven website -> CRM sync.
+#
+# The job only *proposes* changes (scrape + match + queue). It never writes to the CRM;
+# writes happen only when a reviewer clicks Approve in the review app.
+#
+# State: proposals and decisions live in a SQLite ledger (data/bhsync.db). That ledger is
+# what makes re-runs safe (already-approved/rejected items are never re-proposed), so it
+# must persist between runs AND be the same database the review app reads. Here it is
+# carried between runs with actions/cache; in production, point BHSYNC_DB at shared storage
+# (or swap the Store for Postgres) so the hosted review app and this job share one ledger.
+# The equivalent cron entry for a single always-on host is in deploy/crontab.
+name: daily-crm-sync
+
+on:
+  schedule:
+    - cron: "17 10 * * *"   # 10:17 UTC daily (~5:17am ET), before reps start
+  workflow_dispatch: {}
+
+concurrency:
+  group: bhsync
+  cancel-in-progress: false   # never run two syncs against the same ledger at once
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BHSYNC_DB: data/bhsync.db
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore proposal/decision ledger
+        uses: actions/cache/restore@v4
+        with:
+          path: data/bhsync.db
+          key: bhsync-ledger-${{ github.run_id }}
+          restore-keys: bhsync-ledger-
+
+      - name: Run pipeline (proposes only)
+        env:
+          BELLHAVEN_API_TOKEN: ${{ secrets.BELLHAVEN_API_TOKEN }}
+        run: python -m bhsync run
+
+      - name: Save ledger
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data/bhsync.db
+          key: bhsync-ledger-${{ github.run_id }}
+
+      - name: Queue report
+        if: always()
+        run: python -m bhsync report | tee report.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bhsync-report-${{ github.run_id }}
+          path: report.txt

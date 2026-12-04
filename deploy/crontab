@@ -1,0 +1,13 @@
+# Daily Bellhaven website -> CRM sync on a single always-on host (the same machine that
+# serves the review app, so both share data/bhsync.db).
+#
+# Install:  crontab deploy/crontab   (after editing the path below)
+#
+# - 5:17am local, daily, before reps start reviewing.
+# - flock -n: skip the run if the previous one is somehow still going.
+# - The run only queues proposals; nothing is written to the CRM without an approval.
+# - Exit code 2 = run aborted by a safety guard (e.g. the website scrape came back short);
+#   the log says why and the review queue is left untouched.
+#
+# m  h  dom mon dow  command
+17 5  *   *   *    cd /opt/bellhaven-crm-sync && flock -n /tmp/bhsync.lock .venv/bin/python -m bhsync run >> logs/bhsync.log 2>&1

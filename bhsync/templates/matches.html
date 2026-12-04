@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_card.html" import account_link, yesno with context %}
+{% block title %}Website locations{% endblock %}
+{% block content %}
+<h2>Every website location and what it matched <span class="muted">· run #{{ run.id if run else '–' }}</span></h2>
+<table class="matches">
+  <thead><tr><th>Outcome</th><th>Website location</th><th>Matched CRM account(s)</th><th>Signals (survivor)</th></tr></thead>
+  <tbody>
+  {% for r in rows|sort(attribute='outcome') %}
+    <tr>
+      <td><span class="badge out-{{ r.outcome }}">{{ {'ok': 'clean match', 'needs_fix': 'needs fix', 'new': 'not in CRM'}[r.outcome] }}</span></td>
+      <td><a href="{{ r.location.url }}" target="_blank" rel="noopener">{{ r.location.name }}</a>
+        <div class="muted">{{ r.location.street }}, {{ r.location.city }}, {{ r.location.state }} {{ r.location.zip }}</div></td>
+      <td>
+        {% for a in r.accounts %}
+          <div>{% if r.survivor and a.account_id == r.survivor.account_id %}<b>{{ a.name }}</b>{% else %}{{ a.name }}{% endif %}
+            · {{ account_link(a.account_id) }} <span class="muted">{{ a.parent_name or 'no parent' }}</span></div>
+        {% else %}
+          <span class="muted">none{% if r.near_misses %} (rejected: {{ r.near_misses|map(attribute='account.name')|join(', ') }}){% endif %}</span>
+        {% endfor %}
+      </td>
+      <td class="nowrap">{% for s in r.signals %}<span title="{{ s.label }}: {{ s.detail }}">{{ yesno(s.ok) }}</span>{% endfor %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">Signals: street · city/state · zip · name · phone · care type · administrator-is-contact. Hover for detail.</p>
+{% endblock %}
