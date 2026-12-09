@@ -10,6 +10,9 @@ Run against the sandbox CRM by Claude Code at Mohsin's direction, through the sa
 
 ## Decisions
 
+These decisions are also in [`first_run_history.json`](first_run_history.json). Run `make history` (or
+`python -m bhsync import-history`) once in a fresh clone to load them into the local ledger and the review app.
+
 | # | Kind | Proposal | Status | Created |
 |---|---|---|---|---|
 | 1 | create | Create 'Amberly Manor' under Bellhaven Senior Living (Parent Account) | applied | 001CAD50F9850D09EA |

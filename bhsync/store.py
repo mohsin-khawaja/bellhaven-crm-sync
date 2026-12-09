@@ -158,6 +158,34 @@ class Store:
                     counts["obsoleted"] += 1
         return counts
 
+    def import_decided(self, records: list[dict], *, decided_at: str, decided_by: str, source: str) -> dict:
+        """Load decisions made outside this ledger (e.g. a run recorded in docs/RUN_LOG.md) so a fresh
+        clone shows them and never re-proposes them. Keys already in the ledger are left untouched."""
+        counts = {"imported": 0, "already_present": 0}
+        ts = now()
+        with self.tx() as c:
+            for r in records:
+                if r["status"] not in DECIDED:
+                    raise ValueError(f"only decided proposals can be imported, got {r['status']!r}: {r['title']}")
+                if c.execute("SELECT 1 FROM proposals WHERE key=?", (r["key"],)).fetchone():
+                    counts["already_present"] += 1
+                    continue
+                created = r.get("created_id", "")
+                comment = f"Imported from {source}" + (f"; created account {created}" if created else "")
+                pid = c.execute(
+                    """INSERT INTO proposals (kind, title, summary, confidence, location_slug,
+                       account_ids_json, actions_json, changes_json, evidence_json, key, status,
+                       created_at, updated_at, decided_at, decided_by, decision_comment, result_json)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (r["kind"], r["title"], r["summary"], r["confidence"], r.get("location_slug", ""),
+                     json.dumps(r["account_ids"]), json.dumps(r["actions"]), json.dumps(r["changes"]),
+                     json.dumps(r["evidence"]), r["key"], r["status"], ts, ts, decided_at, decided_by, comment,
+                     json.dumps({"created_id": created, "imported_from": source}))).lastrowid
+                self._event(c, pid, None, "imported", {"status": r["status"], "decided_at": decided_at,
+                                                       "source": source})
+                counts["imported"] += 1
+        return counts
+
     def get(self, proposal_id: int) -> dict | None:
         return self._proposal(self.conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone())
 

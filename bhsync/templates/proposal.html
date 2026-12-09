@@ -13,6 +13,6 @@
   <table class="signals">
     {% for e in events %}<tr><td class="mono">{{ e.at }}</td><td>{{ e.event }}</td><td class="muted">{{ e.detail|tojson }}</td></tr>{% endfor %}
   </table>
-  <p class="muted">Idempotency key <span class="mono">{{ p.key }}</span> · first seen run #{{ p.first_seen_run }} · last seen run #{{ p.last_seen_run }}</p>
+  <p class="muted">Idempotency key <span class="mono">{{ p.key }}</span> {% if p.first_seen_run %}· first seen run #{{ p.first_seen_run }} · last seen run #{{ p.last_seen_run }}{% else %}· imported (decided outside this ledger){% endif %}</p>
 </section>
 {% endblock %}
