@@ -62,14 +62,25 @@ def create_action(fields: dict, note: str = "") -> dict:
     return {"op": "create", "fields": fields, "append_note": note}
 
 
+def _display_before(account: dict, f: str):
+    """The current value as a reviewer should read it: a parent id alone is meaningless, so show its name."""
+    if f == "parent_id":
+        pid = account.get("parent_id") or ""
+        if not pid:
+            return "(no parent)"
+        return f"{pid} ({account['parent_name']})" if account.get("parent_name") else pid
+    return account.get(f, "")
+
+
 def change_rows(account: dict | None, set_fields: dict, name: str = "") -> list[dict]:
+    """Display rows for the review card. Display only: the executor works from the actions."""
     rows = []
     for f, v in set_fields.items():
         rows.append({
             "account_id": account["account_id"] if account else NEW_ACCOUNT_REF,
             "account_name": account["name"] if account else name,
             "field": f,
-            "before": account.get(f, "") if account else "",
+            "before": _display_before(account, f) if account else "",
             "after": v,
         })
     return rows

@@ -1,4 +1,4 @@
-"""CLI: python -m bhsync {run,report,serve,scrape}"""
+"""CLI: python -m bhsync {run,report,serve,scrape,import-history}"""
 from __future__ import annotations
 
 import argparse
@@ -17,9 +17,12 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--force", action="store_true", help="skip the scrape sanity guards")
     sub.add_parser("report", help="print the review queue")
     p_serve = sub.add_parser("serve", help="start the review app")
-    p_serve.add_argument("--port", type=int, default=5000)
+    p_serve.add_argument("--port", type=int, default=5050)  # not 5000: macOS AirPlay Receiver owns it
     p_serve.add_argument("--host", default="127.0.0.1")
     sub.add_parser("scrape", help="print scraped locations as JSON")
+    p_hist = sub.add_parser("import-history",
+                            help="load decisions recorded elsewhere (default: the first production run) into the ledger")
+    p_hist.add_argument("path", nargs="?", default=None, help="default: docs/first_run_history.json")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -42,6 +45,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ABORTED: {exc}", file=sys.stderr)
             return 2
         print(json.dumps(summary.stats, indent=2))
+        return 0
+
+    if args.cmd == "import-history":
+        from .history import DEFAULT_HISTORY, import_history
+        print(json.dumps(import_history(store, args.path or DEFAULT_HISTORY)))
         return 0
 
     if args.cmd == "report":

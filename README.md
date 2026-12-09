@@ -27,8 +27,17 @@ make run                          # scrape + match + queue proposals (read-only 
 ```
 
 ```bash
-make serve                        # review app at http://127.0.0.1:5000
+make history                      # once per clone: load the first production run's 29 decisions
 ```
+
+```bash
+make serve                        # review app at http://127.0.0.1:5050
+```
+
+The ledger (`data/bhsync.db`) is git-ignored, so a fresh clone starts empty. `make history` imports the 29
+decisions recorded in [`docs/RUN_LOG.md`](docs/RUN_LOG.md) from `docs/first_run_history.json`, so they show on the
+Applied tab and are never re-proposed. Re-running it changes nothing. The default port is 5050 because macOS
+reserves 5000 for AirPlay; use `python -m bhsync serve --port <n>` to change it.
 
 `make test` runs the test suite. It uses an in-memory fake CRM seeded from a snapshot of the sandbox and
 needs no network or token.
@@ -173,6 +182,7 @@ bhsync/
   store.py       SQLite ledger + audit log
   pipeline.py    one run, with the scrape guards
   app.py         review app (templates/ and static/)
+  history.py     import decisions recorded elsewhere (docs/first_run_history.json)
 tests/           fake CRM + website fixtures, ground-truth matcher tests, end-to-end re-run tests
 deploy/crontab, .github/workflows/daily-sync.yml
 ```
@@ -186,3 +196,5 @@ deploy/crontab, .github/workflows/daily-sync.yml
   Postgres ledger for a hosted review app with SSO and named reviewers.
 - Alert when a run aborts, and add a weekly digest of decisions.
 - Batch approve for high-confidence kinds such as cosmetic renames, once reviewers trust them.
+- Propose phone-number corrections. Today a phone that differs from the website shows as a ✗ match signal
+  and helps pick the survivor among duplicates, but it is never proposed as a change.

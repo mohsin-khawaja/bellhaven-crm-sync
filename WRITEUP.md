@@ -66,6 +66,8 @@ work:
 - Generalize to every parent company with a per-operator scraper config, plus a shared Postgres ledger
   behind a hosted review app with SSO.
 - Alert on aborted runs, send a weekly decision digest, and add batch-approve for kinds reviewers come to trust.
+- Propose phone-number corrections. Phone mismatches are shown as evidence and used to pick survivors today,
+  but never proposed as changes.
 
 ## Time spent
 
