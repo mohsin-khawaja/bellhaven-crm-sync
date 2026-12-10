@@ -1,0 +1,205 @@
+{% from "_macros.html" import icon, tag, kind_chip, lane_badge, status_badge, conf_meter, sig, account_link, section_label with context %}
+{% set t = p.triage %}
+{% macro diffval(v, cls) -%}
+  {%- set ref = split_ref(v) -%}
+  {%- if ref %}<span class="{{ cls }}">{{ ref[1] }}</span><div class="mono muted ref-id">{{ ref[0] }}</div>
+  {%- else %}<span class="{{ cls }}">{{ v }}</span>{% endif -%}
+{%- endmacro %}
+{% set ev = p.evidence %}
+<article class="panel" data-panel data-pid="{{ p.id }}" data-status="{{ p.status }}">
+  <header class="panel-hd">
+    <div class="panel-meta">
+      {{ kind_chip(p.kind) }} {{ lane_badge(t) }} {{ status_badge(p.status) }}
+      <span class="grow"></span>
+      {% if in_drawer %}<a class="btn btn-ghost btn-sm" href="{{ url_for('proposal', pid=p.id) }}" title="Open as a full page">#{{ p.id }} {{ icon('ext', 8) }}</a>
+      <button class="btn btn-sm" type="button" data-close-drawer>Close <kbd>Esc</kbd></button>
+      {% else %}<span class="mono muted">#{{ p.id }}</span>{% endif %}
+    </div>
+    <h2>{{ p.title }}</h2>
+    <p class="panel-summary">{{ p.summary }}</p>
+  </header>
+
+  <div class="panel-body">
+    {#- ── Triage: why this lane ── -#}
+    <section class="sec">
+      {{ section_label('Review lane') }}
+      <div class="triage tone-{{ t.tone }}">
+        <div class="triage-hd">{{ lane_badge(t, big=true) }}<span class="muted small">{{ t.hint }}</span></div>
+        <ul class="reasons">
+          {% for r in t.reasons %}<li><span class="pts tabular">+{{ r.points }}</span>{{ r.text }}</li>{% endfor %}
+        </ul>
+        <div class="facts">
+          {{ tag(t.writes ~ ' CRM write' ~ ('s' if t.writes != 1 else '')) }}
+          {% if t.creates %}{{ tag('Creates a record: undo means deactivating it', 'caution') }}{% else %}{{ tag('Reversible: prior values kept in the audit log', 'good') }}{% endif %}
+          {% if t.signals_total %}{{ tag(t.signals_ok ~ ' of ' ~ t.signals_total ~ ' match signals agree') }}{% endif %}
+          {% if t.open_ar %}{{ tag(money(t.open_ar) ~ ' open AR', 'caution') }}{% endif %}
+          {% if t.revenue %}{{ tag(money(t.revenue) ~ ' lifetime revenue') }}{% endif %}
+          <span class="meter-wrap">{{ conf_meter(p.confidence) }}</span>
+        </div>
+      </div>
+    </section>
+
+    {#- ── The diff ── -#}
+    <section class="sec">
+      {{ section_label('Proposed change') }}
+      <table class="diff">
+        <thead><tr><th>Account</th><th>Field</th><th>Current</th><th>Proposed</th></tr></thead>
+        <tbody>
+        {% for c in p.changes %}
+          <tr>
+            {% if loop.first or loop.previtem.account_id != c.account_id %}
+              <td class="diff-acct"><b>{{ c.account_name }}</b><br>{{ account_link(c.account_id) }}</td>
+            {% else %}<td></td>{% endif %}
+            <td class="mono">{{ c.field }}</td>
+            {% if c.before in (none, '') %}<td class="muted">—</td>{% else %}<td>{{ diffval(c.before, 'before') }}</td>{% endif %}
+            <td>{{ diffval(c.after, 'after') }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    {#- ── Read-only preflight ── -#}
+    {% if p.status in ('pending', 'failed') %}
+    <section class="sec">
+      {{ section_label('Still current?') }}
+      <div class="preflight" data-preflight data-url="{{ url_for('proposal_preflight', pid=p.id) }}">
+        <button class="btn btn-sm" type="button" data-preflight-run>{{ icon('shield', 11) }} Check CRM now <kbd>C</kbd></button>
+        <span class="preflight-msg muted" data-preflight-msg>Re-reads the CRM and confirms the values above haven't changed. Read-only: nothing is written.</span>
+      </div>
+    </section>
+    {% endif %}
+
+    {#- ── Evidence side by side ── -#}
+    {% if ev.notes or ev.sop %}
+    <section class="sec">
+      {{ section_label('Why') }}
+      {% if ev.notes %}<ul class="notes">{% for n in ev.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+      {% if ev.sop %}
+        <div class="sop {{ 'sop-protected' if ev.sop.protected else 'sop-clear' }}">
+          <div class="sop-hd">{{ icon('warn' if ev.sop.protected else 'check', 11) }} <b>Billing SOP check</b>
+            <span class="muted">lifetime revenue {{ money(ev.sop.lifetime_revenue) }} · open AR {{ money(ev.sop.outstanding_ar) }}</span></div>
+          <div>{{ ev.sop.decision }}</div>
+        </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section class="sec">
+      {{ section_label('Evidence') }}
+      <div class="evgrid">
+        {% if ev.location %}
+          {% set loc = ev.location %}
+          <div class="evcol">
+            <div class="evcol-hd">Website listing</div>
+            <dl class="kv">
+              <dt>Name</dt><dd><a href="{{ loc.url }}" target="_blank" rel="noopener">{{ loc.name }} {{ icon('ext', 8) }}</a></dd>
+              <dt>Address</dt><dd>{{ loc.street }}, {{ loc.city }}, {{ loc.state }} {{ loc.zip }}</dd>
+              <dt>Care</dt><dd>{{ loc.care_offerings|join(', ') or '—' }}</dd>
+              <dt>Phone</dt><dd class="tabular">{{ loc.phone or '—' }}</dd>
+              <dt>Administrator</dt><dd>{{ loc.administrator or '—' }}</dd>
+              <dt>Directory</dt><dd>{% if loc.in_directory %}listed{% else %}{{ tag('linked from ' ~ (loc.found_on|join(', ')), 'caution') }}{% endif %}</dd>
+            </dl>
+          </div>
+        {% endif %}
+        {% for a in ev.accounts %}
+          <div class="evcol">
+            <div class="evcol-hd">CRM · {{ a.role or 'account' }}</div>
+            <dl class="kv">
+              <dt>Account</dt><dd><b>{{ a.name }}</b><br>{{ account_link(a.account_id) }}</dd>
+              <dt>Parent</dt><dd>{{ a.parent_name or '(none)' }}</dd>
+              <dt>Address</dt><dd>{{ a.billing_street }}, {{ a.billing_city }}, {{ a.billing_state }} {{ a.billing_zip }}</dd>
+              <dt>Care · status</dt><dd>{{ a.care_type or '–' }} · {{ a.status }}</dd>
+              <dt>Phone</dt><dd class="tabular">{{ a.phone or '—' }}</dd>
+              <dt>Revenue · AR</dt><dd class="tabular">{{ money(a.lifetime_revenue) }} · {{ money(a.outstanding_ar) }}</dd>
+              {% if a.chow_current_account or a.duplicate_of_account %}
+                <dt>CHOW · dup of</dt><dd class="mono">{{ a.chow_current_account or '–' }} · {{ a.duplicate_of_account or '–' }}</dd>
+              {% endif %}
+            </dl>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    {% if ev.signals %}
+    <section class="sec">
+      {{ section_label('Match signals' ~ (' · matched on ' ~ ev.match_method if ev.match_method else '')) }}
+      <ul class="signals">
+        {% for s in ev.signals %}<li>{{ sig(s.ok) }}<span class="sig-label">{{ s.label }}</span><span class="muted">{{ s.detail }}</span></li>{% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    {% if ev.near_misses %}
+    <section class="sec">
+      {{ section_label('Rejected look-alikes') }}
+      <ul class="signals">
+        {% for n in ev.near_misses %}
+          <li>{{ sig(false) }}<span class="sig-label">{{ n.account.name }} {{ account_link(n.account.account_id) }}
+            <span class="muted small">{{ n.account.billing_street }}, {{ n.account.billing_city }}, {{ n.account.billing_state }} · {{ n.account.parent_name or 'no parent' }}</span></span>
+            <span class="muted">name similarity {{ n.name_similarity }} · {{ n.why_rejected }}</span></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="sec">
+      {{ section_label('Planned API calls') }}
+      <pre class="code">{% for a in p.actions %}{% if a.op == 'create' %}<span class="verb">POST</span>  /accounts {{ a.fields|tojson }}{% if a.append_note %}  <span class="cmt"># + note</span>{% endif %}{% else %}<span class="verb">PATCH</span> /accounts/{{ a.account_id }} {{ a.set|tojson }}{% if a.append_note %}  <span class="cmt"># + note</span>{% endif %}{% endif %}
+{% endfor %}</pre>
+    </section>
+
+    <section class="sec">
+      {{ section_label('History') }}
+      <ol class="timeline">
+        {% for e in events %}
+          <li><span class="tl-dot tl-{{ e.event }}"></span><span class="mono muted">{{ short_time(e.at) }}</span> <b>{{ e.event }}</b>
+            {% if e.detail.reviewer %}by {{ e.detail.reviewer }}{% endif %}
+            {% if e.detail.comment %}<span class="muted">· “{{ e.detail.comment }}”</span>{% endif %}
+            {% if e.detail.source %}<span class="muted">· from {{ e.detail.source }}{% if e.detail.decided_at %}, decided {{ e.detail.decided_at }}{% endif %}</span>{% endif %}
+            {% if e.detail.error %}<div class="err small">{{ e.detail.error }}</div>{% endif %}</li>
+        {% endfor %}
+      </ol>
+      <p class="muted small">Idempotency key <span class="mono">{{ p.key }}</span>{% if p.first_seen_run %} · first seen run #{{ p.first_seen_run }} · last seen run #{{ p.last_seen_run }}{% else %} · imported (decided outside this ledger){% endif %}</p>
+    </section>
+
+    {% if p.result and (p.result.error or p.result.writes or p.result.verify_problems) %}
+    <section class="sec">
+      {{ section_label('Result') }}
+      <div class="result{{ ' result-error' if p.result.error or p.result.verify_problems }}">
+        {% if p.result.error %}<div><b>Error:</b> {{ p.result.error }}</div>{% endif %}
+        {% for v in p.result.verify_problems or [] %}<div>{{ v }}</div>{% endfor %}
+        {% for w in p.result.writes or [] %}
+          <div>{{ w.op }} {{ account_link(w.account_id or w.reused) }}{% if w.fields %}: {{ w.fields|dictsort|map('first')|join(', ') }}{% endif %}</div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+  </div>
+
+  <footer class="panel-ft">
+    {% if p.status in ('pending', 'failed') %}
+      <form class="decide" method="post" data-decide>
+        <button type="submit" disabled hidden aria-hidden="true"></button>{# Enter in the comment box must not submit #}
+        <input type="hidden" name="next" value="{{ url_for('index', status='pending') }}" data-next>
+        <input class="input" type="text" name="comment" placeholder="Comment for the audit log (optional)" aria-label="Comment">
+        <button class="btn btn-reject" formaction="{{ url_for('reject', pid=p.id) }}" data-reject>{{ icon('x', 10) }} Reject</button>
+        <button class="btn btn-primary btn-approve" formaction="{{ url_for('approve', pid=p.id) }}" data-approve>
+          {{ icon('tick', 10) }} {{ 'Retry write to CRM' if p.status == 'failed' else 'Approve & write to CRM' }}
+        </button>
+      </form>
+      <div class="decide-hint muted"><kbd>A</kbd> arm approve · <kbd>R</kbd> arm reject · <kbd>Enter</kbd> confirm · <kbd>J</kbd>/<kbd>K</kbd> next / previous</div>
+    {% elif p.status == 'rejected' %}
+      <form class="decide" method="post" action="{{ url_for('reopen', pid=p.id) }}">
+        <input type="hidden" name="next" value="{{ url_for('index', status='pending') }}">
+        <span class="decision muted">Rejected by {{ p.decided_by }} at {{ short_time(p.decided_at) }}{% if p.decision_comment %} · “{{ p.decision_comment }}”{% endif %}</span>
+        <button class="btn">Reopen (back to pending)</button>
+      </form>
+    {% else %}
+      <div class="decision muted">
+        {% if p.decided_at %}{{ status_badge(p.status) }} by <b>{{ p.decided_by }}</b> at {{ short_time(p.decided_at) }}{% if p.decision_comment %} · “{{ p.decision_comment }}”{% endif %}
+        {% else %}{{ status_badge(p.status) }}{% if p.status == 'stale' %} The CRM changed after this was proposed; re-run the pipeline for a fresh proposal.{% elif p.status == 'obsolete' %} No longer generated by the pipeline; the CRM or website changed.{% endif %}{% endif %}
+      </div>
+    {% endif %}
+  </footer>
+</article>

@@ -26,6 +26,11 @@ def history():
     return json.loads(DEFAULT_HISTORY.read_text(encoding="utf-8"))
 
 
+def undated(value):
+    """CRM notes carry the run date ("[bhsync 2026-12-09] ..."); compare everything but the date."""
+    return json.loads(re.sub(r"\[bhsync \d{4}-\d{2}-\d{2}\]", "[bhsync DATE]", json.dumps(value)))
+
+
 def test_history_is_the_matchers_output_on_the_pre_run_snapshot(cfg, store, crm, fetch):
     run_pipeline(cfg, store, crm, fetch)
     generated = {p["key"]: p for p in store.list("pending")}
@@ -33,7 +38,7 @@ def test_history_is_the_matchers_output_on_the_pre_run_snapshot(cfg, store, crm,
     for r in history()["proposals"]:
         g = json.loads(json.dumps(generated[r["key"]]).replace(SITE, DEFAULT_SITE))  # fixture site -> real site
         for field in ("kind", "title", "summary", "confidence", "account_ids", "actions", "changes", "evidence"):
-            assert r[field] == g[field], (r["title"], field)
+            assert undated(r[field]) == undated(g[field]), (r["title"], field)
 
 
 def test_history_matches_run_log():

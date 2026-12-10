@@ -1,35 +1,142 @@
 {% extends "base.html" %}
-{% from "_card.html" import card with context %}
+{% from "_macros.html" import icon, kind_chip, lane_badge, status_badge, conf_meter with context %}
+{% block title %}{{ dict(tabs).get(tab, tab|capitalize) }}{% endblock %}
 {% block content %}
-<div class="tabs">
-  {% for key, label in tabs %}
-    <a class="tab {{ 'active' if tab == key }}" href="{{ url_for('index', status=key) }}">
-      {{ label }}{% if key != 'all' %} <span class="count">{{ counts.get(key, 0) }}</span>{% endif %}
-    </a>
-  {% endfor %}
+{% set selectable = tab == 'pending' %}
+
+<div class="toolbar" data-filter-root data-table="#queue">
+  <label class="search">{{ icon('search', 11) }}
+    <input type="search" data-filter-q value="{{ q }}" placeholder="Search title, account, CRM id, community…" aria-label="Search proposals">
+    <kbd>/</kbd>
+  </label>
+
+  <div class="chips" data-filter-group="lane" role="group" aria-label="Review lane">
+    {% for key, meta in lanes.items() %}
+      <button type="button" class="chip tone-{{ meta.tone }}{{ ' active' if lane == key }}" data-value="{{ key }}" title="{{ meta.hint }}">
+        <span class="badge-dot" aria-hidden="true"></span>{{ meta.label }}<span class="chip-n tabular">{{ lane_totals[key] }}</span>
+      </button>
+    {% endfor %}
+  </div>
+
+  {% if kind_counts %}
+    <select class="select" data-filter-select="kind" aria-label="Kind of change">
+      <option value="">All kinds of change</option>
+      {% for k, n in kind_counts|dictsort %}<option value="{{ k }}"{{ ' selected' if kind == k }}>{{ kinds.get(k, k) }} · {{ n }}</option>{% endfor %}
+    </select>
+  {% endif %}
+
+  <select class="select" data-sort aria-label="Sort order">
+    {% for key, label in sorts.items() %}<option value="{{ key }}"{{ ' selected' if sort == key }}>Sort: {{ label }}</option>{% endfor %}
+  </select>
+
+  <div class="grow"></div>
+
+  {% if selectable and proposals %}
+    <button type="button" class="btn" data-preflight-all title="Re-read the CRM for every visible proposal and confirm each still applies. Read-only.">{{ icon('shield', 11) }} Check all against CRM</button>
+    <button type="button" class="btn" data-select-lane="quick" title="Select every visible Quick check proposal for a batch decision">Select quick checks</button>
+  {% endif %}
+  <a class="btn" data-export href="{{ url_for('export_csv', status=tab, sort=sort, kind=kind, lane=lane, q=q) }}" title="Download the rows you can see as CSV">{{ icon('download', 11) }} Export CSV</a>
 </div>
 
-{% if kind_counts %}
-<div class="filters">
-  <a class="chip {{ 'active' if not kind }}" href="{{ url_for('index', status=tab) }}">All kinds</a>
-  {% for k, n in kind_counts|dictsort %}
-    <a class="chip {{ 'active' if kind == k }}" href="{{ url_for('index', status=tab, kind=k) }}">{{ kinds.get(k, k) }} · {{ n }}</a>
-  {% endfor %}
+<div class="tablewrap">
+  {% if proposals %}
+  <table class="tbl" id="queue" data-tab="{{ tab }}">
+    <thead>
+      <tr>
+        {% if selectable %}<th class="col-check"><input type="checkbox" data-select-all aria-label="Select all visible"></th>{% endif %}
+        <th class="col-id">#</th>
+        <th>Proposal</th>
+        <th>Kind</th>
+        <th title="Computed from kind, confidence, money at stake, write count and signal agreement">Review lane</th>
+        <th>Confidence</th>
+        <th class="num" title="CRM API writes Approve will make">Writes</th>
+        <th title="Billing on the touched account: open AR, else lifetime revenue">At stake</th>
+        <th>{{ 'CRM check' if tab == 'pending' else 'Status' }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in proposals %}
+        {% set t = p.triage %}
+        <tr class="row" data-id="{{ p.id }}" data-kind="{{ p.kind }}" data-lane="{{ t.lane }}" data-q="{{ p.search }}"
+            data-writes="{{ t.writes }}" data-title="{{ p.title }}" data-lane-label="{{ t.label }}" data-tone="{{ t.tone }}" data-status="{{ p.status }}">
+          {% if selectable %}<td class="col-check"><input type="checkbox" data-select value="{{ p.id }}" aria-label="Select #{{ p.id }} for a batch decision"></td>{% endif %}
+          <td class="col-id mono">#{{ p.id }}</td>
+          <td class="col-main">
+            <a class="row-title" href="{{ url_for('proposal', pid=p.id) }}" data-open="{{ p.id }}">{{ p.title }}</a>
+            <div class="row-sub">{{ p.summary }}</div>
+          </td>
+          <td>{{ kind_chip(p.kind) }}</td>
+          <td>{{ lane_badge(t) }}</td>
+          <td>{{ conf_meter(p.confidence) }}</td>
+          <td class="num tabular">{{ t.writes }}</td>
+          <td class="tabular nowrap">
+            {% if t.open_ar %}<span class="stake-ar" title="Outstanding AR on a touched account">{{ money(t.open_ar) }} AR</span>
+            {% elif t.revenue %}{{ money(t.revenue) }}<span class="muted"> rev</span>
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td class="nowrap">
+            {% if p.status == 'pending' %}
+              <span class="check" data-check-cell><span class="muted">Not checked</span></span>
+            {% elif p.status == 'failed' %}
+              {{ status_badge('failed') }} <span class="check" data-check-cell></span>
+            {% else %}
+              {{ status_badge(p.status) }}
+              {% if p.decided_by %}<div class="row-sub" title="{{ p.decision_comment or '' }}">{{ p.decided_by }} · {{ short_time(p.decided_at) }}</div>{% endif %}
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      <tr class="empty-row" hidden><td colspan="9"><div class="empty"><p>No proposals match these filters</p><span>Clear the search, the lane or the kind filter.</span></div></td></tr>
+    </tbody>
+  </table>
+  {% else %}
+    <div class="empty">
+      {% if tab == 'pending' %}
+        <p>{{ icon('check', 14) }} Queue clear: nothing is waiting for review</p>
+        <span>Run the pipeline to look for new differences between the website and the CRM. Decided items are never proposed again.</span>
+      {% else %}
+        <p>Nothing here yet</p>
+      {% endif %}
+    </div>
+  {% endif %}
 </div>
+
+<div class="tablefoot">
+  <span data-count>{{ proposals|length }} proposal{{ 's' if proposals|length != 1 }}</span>
+  {% for key, meta in lanes.items() %}<span class="legend tone-{{ meta.tone }}"><span class="badge-dot"></span><b>{{ meta.label }}</b> {{ meta.hint }}</span>{% endfor %}
+</div>
+
+{% if selectable %}
+<div class="batchbar" data-batchbar hidden>
+  <span><b class="tabular" data-sel-count>0</b> selected · <span class="tabular" data-sel-writes>0</span> CRM writes</span>
+  <button type="button" class="btn btn-ghost" data-sel-clear>Clear</button>
+  <button type="button" class="btn btn-reject" data-batch="reject">Reject selected</button>
+  <button type="button" class="btn btn-primary" data-batch="approve">{{ icon('tick', 10) }} Approve selected</button>
+</div>
+
+<dialog class="modal" id="batch-confirm" aria-label="Confirm batch decision">
+  <form method="post" action="{{ url_for('batch') }}" data-batch-form>
+    <button type="submit" disabled hidden aria-hidden="true"></button>{# Enter in the comment box must not submit #}
+    <input type="hidden" name="confirm" value="yes">
+    <input type="hidden" name="action" data-batch-action>
+    <input type="hidden" name="next" value="{{ request.full_path }}" data-batch-next>
+    <div data-batch-ids></div>
+    <div class="modal-hd"><h3 data-batch-title>Confirm</h3><button class="iconbtn" type="button" data-close-dialog aria-label="Close">{{ icon('x', 10) }}</button></div>
+    <div class="modal-body">
+      <p class="muted" data-batch-lead></p>
+      <ul class="batch-list" data-batch-list></ul>
+      <input class="input" type="text" name="comment" placeholder="Comment for the audit log (recorded on each proposal)">
+    </div>
+    <div class="modal-ft">
+      <button type="button" class="btn" data-close-dialog>Cancel</button>
+      <button type="submit" class="btn btn-primary" data-batch-go>Confirm</button>
+    </div>
+  </form>
+</dialog>
 {% endif %}
 
-{% if last_run and last_run.stats %}
-  {% set s = last_run.stats %}
-  <p class="muted runstats">
-    Last good run: {{ s.locations_scraped }} website locations ({{ s.outcomes.get('ok', 0) }} clean matches,
-    {{ s.outcomes.get('needs_fix', 0) }} need fixes, {{ s.outcomes.get('new', 0) }} new) against {{ s.crm_accounts }} CRM accounts.
-    {% if s.not_in_directory %}Found outside the directory: {{ s.not_in_directory|join(', ') }}.{% endif %}
-  </p>
-{% endif %}
-
-{% for p in proposals %}
-  {{ card(p) }}
-{% else %}
-  <div class="empty">Nothing here. {% if tab == 'pending' %}Run the pipeline to look for changes.{% endif %}</div>
-{% endfor %}
+<div class="scrim" data-scrim hidden></div>
+<aside class="drawer" data-drawer hidden aria-label="Proposal details">
+  <div class="drawer-body" data-drawer-body></div>
+</aside>
 {% endblock %}

@@ -1,18 +1,12 @@
 {% extends "base.html" %}
-{% from "_card.html" import card with context %}
 {% block title %}#{{ p.id }} {{ p.title }}{% endblock %}
 {% block content %}
-<p><a href="{{ url_for('index', status=p.status) }}">← back to queue</a></p>
-{{ card(p, open=true) }}
-
-<section class="history">
-  <h4>Planned API calls</h4>
-  <pre>{% for a in p.actions %}{% if a.op == 'create' %}POST /accounts {{ a.fields|tojson }}{% if a.append_note %}  (+ note){% endif %}{% else %}PATCH /accounts/{{ a.account_id }} {{ a.set|tojson }}{% if a.append_note %}  (+ note){% endif %}{% endif %}
-{% endfor %}</pre>
-  <h4>History</h4>
-  <table class="signals">
-    {% for e in events %}<tr><td class="mono">{{ e.at }}</td><td>{{ e.event }}</td><td class="muted">{{ e.detail|tojson }}</td></tr>{% endfor %}
-  </table>
-  <p class="muted">Idempotency key <span class="mono">{{ p.key }}</span> {% if p.first_seen_run %}· first seen run #{{ p.first_seen_run }} · last seen run #{{ p.last_seen_run }}{% else %}· imported (decided outside this ledger){% endif %}</p>
-</section>
+<div class="page-scroll">
+  <div class="page-narrow">
+    <p class="crumb"><a href="{{ url_for('index', status=p.status if p.status in ('pending', 'applied', 'rejected') else 'all') }}">← Back to the queue</a></p>
+    <div class="page-card">
+      {% include "_panel.html" %}
+    </div>
+  </div>
+</div>
 {% endblock %}

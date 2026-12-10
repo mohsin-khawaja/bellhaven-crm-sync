@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, kind_chip, section_label with context %}
+{% block title %}Activity{% endblock %}
+{% block content %}
+{% set tones = {'proposed': 'info', 'applied': 'good', 'rejected': 'neutral', 'failed': 'critical', 'stale': 'caution',
+                'imported': 'neutral', 'obsoleted': 'neutral', 'reopened': 'info'} %}
+<div class="toolbar" data-filter-root data-table="#activity">
+  <label class="search">{{ icon('search', 11) }}
+    <input type="search" data-filter-q placeholder="Search proposal, reviewer, comment…" aria-label="Search activity">
+    <kbd>/</kbd>
+  </label>
+  <div class="chips" data-filter-group="event" role="group" aria-label="Event">
+    {% for ev, n in event_counts|dictsort %}
+      <button type="button" class="chip tone-{{ tones.get(ev, 'neutral') }}" data-value="{{ ev }}"><span class="badge-dot" aria-hidden="true"></span>{{ ev|capitalize }}<span class="chip-n tabular">{{ n }}</span></button>
+    {% endfor %}
+  </div>
+  <div class="grow"></div>
+  {% if runs %}
+    <span class="muted small">Runs: {% for r in runs %}<span class="runchip" title="{{ r.error or (r.stats.get('proposals_generated', 0) ~ ' proposals') }}"><span class="led led-{{ {'ok': 'done', 'failed': 'failed', 'running': 'running'}.get(r.status, 'pending') }}"></span>#{{ r.id }}</span>{% endfor %}</span>
+  {% endif %}
+</div>
+
+<div class="tablewrap">
+  {% if events %}
+  <table class="tbl" id="activity">
+    <thead><tr><th>When (UTC)</th><th>Event</th><th>Proposal</th><th>By</th><th>Detail</th></tr></thead>
+    <tbody>
+    {% for e in events %}
+      {% set d = e.detail %}
+      <tr class="row" data-event="{{ e.event }}" data-q="{{ ('#' ~ e.proposal_id ~ ' ' ~ (e.title or '') ~ ' ' ~ (d.reviewer or '') ~ ' ' ~ (d.comment or '') ~ ' ' ~ e.event)|lower }}">
+        <td class="mono nowrap muted">{{ short_time(e.at) }}</td>
+        <td><span class="badge tone-{{ tones.get(e.event, 'neutral') }}"><span class="badge-dot"></span>{{ e.event|capitalize }}</span></td>
+        <td class="col-main">
+          {% if e.proposal_id %}
+            <a class="row-title" href="{{ url_for('proposal', pid=e.proposal_id) }}"><span class="mono muted">#{{ e.proposal_id }}</span> {{ e.title }}</a>
+          {% else %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td>{{ d.reviewer or (d.source and 'import') or 'pipeline' }}</td>
+        <td class="muted small">
+          {% if d.comment %}“{{ d.comment }}”{% endif %}
+          {% if d.source %}from {{ d.source }}{% if d.decided_at %} · decided {{ d.decided_at }}{% endif %}{% endif %}
+          {% if d.error %}<span class="err">{{ d.error }}</span>{% endif %}
+          {% if d.created_id %}created <span class="mono">{{ d.created_id }}</span>{% endif %}
+          {% if d.writes %}{{ d.writes|length }} write{{ 's' if d.writes|length != 1 }}{% endif %}
+          {% if e.run_id %}run #{{ e.run_id }}{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    <tr class="empty-row" hidden><td colspan="5"><div class="empty"><p>No events match</p></div></td></tr>
+    </tbody>
+  </table>
+  {% else %}
+    <div class="empty"><p>No activity yet</p></div>
+  {% endif %}
+</div>
+<div class="tablefoot"><span data-count>{{ events|length }} events</span><span class="muted">Every proposal, decision and write is logged here, newest first.</span></div>
+{% endblock %}

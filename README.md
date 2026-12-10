@@ -50,7 +50,8 @@ needs no network or token.
 | Read CRM | `bhsync/crm.py` | Paginated reads of all accounts and contacts. Contacts are used only as evidence. |
 | Match | `bhsync/matcher.py` | Address-first matching, duplicate clusters, then a diff against the website. Details below. |
 | Queue | `bhsync/store.py` | Each proposal has a deterministic **idempotency key**. Decided keys are never queued again. |
-| Review | `bhsync/app.py` | A card per proposal shows the field diff, the website record next to the CRM record(s), match signals, rejected look-alikes, the billing SOP check and the exact API calls. |
+| Triage | `bhsync/triage.py` | Puts each proposal in a review lane (careful, standard, quick check) from facts already on it, with the reasons shown. It orders the queue and never decides anything. |
+| Review | `bhsync/app.py` | A queue sorted by lane. A side panel per proposal shows the field diff, the website record next to the CRM record(s), match signals, rejected look-alikes, the billing SOP check, a read-only CRM check and the exact API calls. |
 | Apply | `bhsync/executor.py` | The only code that writes. It runs a preflight staleness check, guarded creates and post-write verification. |
 
 ### Matching approach
@@ -127,6 +128,48 @@ so a rep looking at the account in the CRM can see why it changed.
   "flag the whole portfolio as gone".
 - **Reopen.** A rejected proposal can be reopened by a person. The pipeline never does this.
 
+## The review app
+
+`make serve`, then open http://127.0.0.1:5050. The layout follows the lead dashboard from the Tedlar case
+study: a pipeline strip showing how far the last run got, one band of figures, tabs with counts, a filter bar,
+a table, and a detail drawer. Light and dark themes are both supported.
+
+**Triage lanes** (`bhsync/triage.py`) give every proposal review points from facts already on it:
+
+| Points | Lane | Typical proposals |
+|---|---|---|
+| 4+ | **Careful review** | CHOWs and CHOW links with open AR; a re-parent of a location found outside the directory |
+| 2–3 | **Standard** | Re-parents, duplicates, creates, substantive renames, field fixes |
+| 0–1 | **Quick check** | Cosmetic renames (spelling or abbreviation only) |
+
+Points come from the kind of change (+0 to +3), medium or low match confidence (+1/+2), open AR or billing
+history on a touched account (+1), 3+ CRM writes (+1), a disagreeing address signal (+1), and a website
+listing outside the community directory (+1). The panel lists each reason with its points. The queue is
+sorted careful → standard → quick, so the riskiest changes are reviewed first and the cosmetic ones collect
+at the bottom.
+
+**Workflow features**
+
+- **Read-only CRM check.** *Check CRM now* in a proposal, or *Check all against CRM* in the toolbar, runs the
+  same preflight that Approve runs first, without writing or changing any status. You learn a proposal has
+  gone stale before you click Approve, not after.
+- **Keyboard review.** <kbd>J</kbd>/<kbd>K</kbd> move through the queue, <kbd>Enter</kbd> opens a
+  proposal, <kbd>A</kbd> or <kbd>R</kbd> arms Approve or Reject, and a second <kbd>Enter</kbd> confirms.
+  <kbd>C</kbd> runs the CRM check, <kbd>/</kbd> searches, and <kbd>?</kbd> lists every shortcut. After a
+  decision the drawer opens the next pending proposal in the same order.
+- **Batch decisions.** Tick proposals, or use *Select quick checks*, then *Approve selected*. A confirmation
+  lists every item and the total number of writes. Each proposal still goes through its own preflight, write,
+  verification and audit entry.
+- **Search and filters** by text (title, account name, CRM id, community slug), lane and kind. Filters live in
+  the URL, so a filtered view can be bookmarked, and *Export CSV* downloads exactly the rows on screen.
+- **Activity** is the audit log across all proposals: proposed, imported, applied, rejected, failed, stale and
+  reopened, with reviewer and comment.
+- **Website locations** lists every scraped community with its outcome, the matched CRM account(s), each match
+  signal, and links to the proposals that came from it.
+
+Every page still works without JavaScript; the script adds the drawer, instant filtering and the keyboard
+layer on top.
+
 ## What the first run proposes (31)
 
 | | Accounts |
@@ -181,6 +224,7 @@ bhsync/
   executor.py    the only CRM-writing code
   store.py       SQLite ledger + audit log
   pipeline.py    one run, with the scrape guards
+  triage.py      review lanes: points and reasons per proposal (thresholds and weights at the top)
   app.py         review app (templates/ and static/)
   history.py     import decisions recorded elsewhere (docs/first_run_history.json)
 tests/           fake CRM + website fixtures, ground-truth matcher tests, end-to-end re-run tests
@@ -195,6 +239,6 @@ deploy/crontab, .github/workflows/daily-sync.yml
 - Run the same pipeline across every parent company with a per-operator scraper config, and use a shared
   Postgres ledger for a hosted review app with SSO and named reviewers.
 - Alert when a run aborts, and add a weekly digest of decisions.
-- Batch approve for high-confidence kinds such as cosmetic renames, once reviewers trust them.
+- Learn the triage weights from reviewer decisions, e.g. lower a kind's points once reviewers have approved it unchanged many times.
 - Propose phone-number corrections. Today a phone that differs from the website shows as a ✗ match signal
   and helps pick the survivor among duplicates, but it is never proposed as a change.

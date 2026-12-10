@@ -1,8 +1,10 @@
 """SQLite persistence: runs, proposals (the review queue + decision ledger), and an audit log."""
 from __future__ import annotations
 
+import functools
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -57,6 +59,16 @@ CREATE TABLE IF NOT EXISTS events (
 """
 
 
+def _locked(method):
+    """Serialize access to the shared connection. The review app serves requests on several threads
+    (the CRM checks run in parallel), and one sqlite3 connection must not be used by two at once."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%SZ")
 
@@ -65,37 +77,44 @@ class Store:
     def __init__(self, path: str):
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
 
     @contextmanager
     def tx(self):
-        try:
-            yield self.conn
-            self.conn.commit()
-        except Exception:
-            self.conn.rollback()
-            raise
+        with self._lock:
+            try:
+                yield self.conn
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
 
     # --- runs -------------------------------------------------------------
+    @_locked
     def start_run(self) -> int:
         with self.tx() as c:
             return c.execute("INSERT INTO runs (started_at, status) VALUES (?, 'running')", (now(),)).lastrowid
 
+    @_locked
     def finish_run(self, run_id: int, status: str, stats: dict | None = None,
                    matches: list | None = None, error: str = "") -> None:
         with self.tx() as c:
             c.execute("UPDATE runs SET finished_at=?, status=?, stats_json=?, matches_json=?, error=? WHERE id=?",
                       (now(), status, json.dumps(stats or {}), json.dumps(matches or []), error, run_id))
 
+    @_locked
     def last_ok_run(self) -> dict | None:
         row = self.conn.execute("SELECT * FROM runs WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
         return self._run(row)
 
+    @_locked
     def last_run(self) -> dict | None:
         return self._run(self.conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone())
 
+    @_locked
     def recent_runs(self, limit: int = 10) -> list[dict]:
         return [self._run(r) for r in self.conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (limit,))]
 
@@ -109,6 +128,7 @@ class Store:
         return d
 
     # --- proposals -----------------------------------------------------------
+    @_locked
     def upsert_generated(self, run_id: int, generated: list[Proposal]) -> dict:
         """Merge this run's proposals into the queue. Returns counts.
 
@@ -158,6 +178,7 @@ class Store:
                     counts["obsoleted"] += 1
         return counts
 
+    @_locked
     def import_decided(self, records: list[dict], *, decided_at: str, decided_by: str, source: str) -> dict:
         """Load decisions made outside this ledger (e.g. a run recorded in docs/RUN_LOG.md) so a fresh
         clone shows them and never re-proposes them. Keys already in the ledger are left untouched."""
@@ -186,9 +207,11 @@ class Store:
                 counts["imported"] += 1
         return counts
 
+    @_locked
     def get(self, proposal_id: int) -> dict | None:
         return self._proposal(self.conn.execute("SELECT * FROM proposals WHERE id=?", (proposal_id,)).fetchone())
 
+    @_locked
     def list(self, status: str | None = None) -> list[dict]:
         if status:
             rows = self.conn.execute("SELECT * FROM proposals WHERE status=? ORDER BY id", (status,))
@@ -196,10 +219,12 @@ class Store:
             rows = self.conn.execute("SELECT * FROM proposals ORDER BY id")
         return [self._proposal(r) for r in rows]
 
+    @_locked
     def counts(self) -> dict:
         return {r["status"]: r["n"] for r in self.conn.execute(
             "SELECT status, COUNT(*) AS n FROM proposals GROUP BY status")}
 
+    @_locked
     def set_status(self, proposal_id: int, status: str, *, reviewer: str = "", comment: str = "",
                    result: dict | None = None, decided: bool = False) -> None:
         ts = now()
@@ -213,6 +238,7 @@ class Store:
                           (status, ts, json.dumps(result or {}), proposal_id))
             self._event(c, proposal_id, None, status, {"reviewer": reviewer, "comment": comment, **(result or {})})
 
+    @_locked
     def reopen(self, proposal_id: int, reviewer: str = "") -> bool:
         """Human override: move a rejected proposal back to pending (the pipeline never does this)."""
         with self.tx() as c:
@@ -223,9 +249,19 @@ class Store:
                 self._event(c, proposal_id, None, "reopened", {"reviewer": reviewer})
         return bool(n)
 
+    @_locked
     def events(self, proposal_id: int) -> list[dict]:
         return [dict(r, detail=json.loads(r["detail_json"] or "{}")) for r in self.conn.execute(
             "SELECT * FROM events WHERE proposal_id=? ORDER BY id", (proposal_id,))]
+
+    @_locked
+    def recent_events(self, limit: int = 300) -> list[dict]:
+        """The audit log across every proposal, newest first, with each proposal's title and kind."""
+        rows = self.conn.execute(
+            """SELECT e.*, p.title AS title, p.kind AS kind, p.status AS proposal_status
+               FROM events e LEFT JOIN proposals p ON p.id = e.proposal_id
+               ORDER BY e.id DESC LIMIT ?""", (limit,))
+        return [dict(r, detail=json.loads(r["detail_json"] or "{}")) for r in rows]
 
     @staticmethod
     def _event(c, proposal_id, run_id, event, detail) -> None:

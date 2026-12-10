@@ -1,38 +1,162 @@
+{% from "_macros.html" import icon with context %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Review queue{% endblock %} · Bellhaven CRM sync</title>
+  <title>{% block title %}Review queue{% endblock %} · Bellhaven CRM Sync</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='4' fill='%230b0b0b'/%3E%3Cpath d='M3.6 7A4.6 4.6 0 0 1 12 5.6M12.4 9A4.6 4.6 0 0 1 4 10.4' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3Cpath d='M12.3 3v2.8H9.5M3.7 13v-2.8h2.8' stroke='white' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {#- Applied before first paint so the page never flashes the wrong theme. A stored choice wins;
+      otherwise follow the OS. -#}
+  <script>
+    try {
+      var stored = localStorage.getItem('bhsync-theme');
+      var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (dark) document.documentElement.classList.add('dark');
+    } catch (e) {}
+  </script>
 </head>
 <body>
-<header class="topbar">
-  <div class="brand"><span class="dot"></span> Bellhaven CRM sync</div>
-  <nav>
-    <a href="{{ url_for('index') }}">Review queue</a>
-    <a href="{{ url_for('matches') }}">All website locations</a>
-    <a href="{{ site_url }}/communities" target="_blank" rel="noopener">Website ↗</a>
-    <a href="{{ crm_url('') }}" target="_blank" rel="noopener">CRM browser ↗</a>
-  </nav>
-  <div class="runbox">
-    {% if last_run %}
-      <span class="muted">Last run #{{ last_run.id }} · {{ last_run.status }} · {{ last_run.finished_at or last_run.started_at }}</span>
-    {% else %}
-      <span class="muted">No runs yet</span>
-    {% endif %}
-    <form method="post" action="{{ url_for('run') }}"><button class="btn small">Run pipeline now</button></form>
+<div class="app">
+  <header class="hdr">
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="logo" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.6 6A4.5 4.5 0 0 1 11 4.4M11.4 8A4.5 4.5 0 0 1 3 9.6" stroke="var(--c-invert-fg)" stroke-width="1.4" stroke-linecap="round"/><path d="M11.3 1.9v2.7H8.6M2.7 12.1V9.4h2.7" stroke="var(--c-invert-fg)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </span>
+      <span>
+        <span class="brand-name">Bellhaven CRM Sync</span>
+        <span class="brand-sub">Website → CRM reconciliation</span>
+      </span>
+    </a>
+    <div class="grow"></div>
+    <a class="btn btn-ghost" href="{{ site_url }}/communities" target="_blank" rel="noopener">Website {{ icon('ext', 9) }}</a>
+    <a class="btn btn-ghost" href="{{ crm_url('') }}" target="_blank" rel="noopener">CRM {{ icon('ext', 9) }}</a>
+    <form method="post" action="{{ url_for('run') }}" data-run-form>
+      <button class="btn btn-primary" title="Scrape the website and re-read the CRM. Read-only: queues proposals, writes nothing.">
+        <span class="when-idle">{{ icon('play', 10) }} Run pipeline</span>
+        <span class="when-busy">{{ icon('spin', 11) }} Running…</span>
+      </button>
+    </form>
+    <button class="iconbtn" type="button" data-open-dialog="shortcuts" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+    <button class="iconbtn" type="button" data-theme-toggle title="Toggle light / dark" aria-label="Toggle light or dark theme">
+      <svg class="only-dark" width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="3.4" stroke="currentColor" stroke-width="1.4"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3.05 3.05l1.41 1.41M11.54 11.54l1.41 1.41M11.54 4.46l1.41-1.41M3.05 12.95l1.41-1.41" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      <svg class="only-light" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M13 8.5A5.5 5.5 0 0 1 7.5 3C5 3 3 5 3 7.5A5.5 5.5 0 0 0 8.5 13C11 13 13 11 13 8.5Z" stroke="currentColor" stroke-width="1.4"/></svg>
+    </button>
+  </header>
+
+  {#- ── Pipeline strip: where the last run got to, and what is waiting on a human ── -#}
+  {% set run_state = {'ok': 'done', 'running': 'running', 'failed': 'failed'}.get(last_run.status if last_run else '', 'pending') %}
+  {% set pending_n = counts.get('pending', 0) %}
+  {% set outs = stats.get('outcomes', {}) %}
+  {% set stages = [
+      ('Scrape website', run_state, (stats.locations_scraped ~ ' locations') if stats else ''),
+      ('Read CRM', run_state, (stats.crm_accounts ~ ' accounts') if stats else ''),
+      ('Match', run_state, (outs.get('ok', 0) ~ ' clean · ' ~ (outs.get('needs_fix', 0) + outs.get('new', 0)) ~ ' to change') if stats else ''),
+      ('Queue', run_state, (stats.proposals_generated ~ ' proposals') if stats else ''),
+      ('Human review', 'waiting' if pending_n else ('done' if counts else 'pending'), (pending_n ~ ' waiting') if pending_n else 'queue clear'),
+      ('Write to CRM', 'done' if counts.get('applied') else 'pending', (counts.get('applied', 0) ~ ' applied')),
+  ] %}
+  <div class="strip">
+    <ol class="stages">
+      {% for label, state, detail in stages %}
+        <li>
+          <span class="stage st-{{ state }}" title="{{ label }}: {{ state }}">
+            <span class="stage-ic">{% if state == 'done' %}{{ icon('check', 10) }}{% elif state == 'failed' %}{{ icon('warn', 10) }}{% elif state == 'running' %}{{ icon('spin', 10) }}{% elif state == 'waiting' %}{{ icon('clock', 10) }}{% else %}<span class="ic-blank"></span>{% endif %}</span>
+            {{ label }}{% if detail %}<span class="stage-detail">{{ detail }}</span>{% endif %}
+          </span>
+          {% if not loop.last %}<span class="arrow" aria-hidden="true">→</span>{% endif %}
+        </li>
+      {% endfor %}
+    </ol>
+    <div class="strip-meta">
+      {% if last_run %}
+        <span><span class="led led-{{ run_state }}"></span>Last run #{{ last_run.id }} · {{ last_run.status }} · {{ short_time(last_run.finished_at or last_run.started_at) }} UTC</span>
+      {% else %}
+        <span><span class="led"></span>No runs yet. Run the pipeline to build the queue.</span>
+      {% endif %}
+      {% if stats.not_in_directory %}<span title="The directory lists {{ stats.directory_claims }}; these are linked only from other pages.">Found outside the directory: {{ stats.not_in_directory|join(', ') }}</span>{% endif %}
+      <span>Reviewing as <b>{{ reviewer }}</b></span>
+      <span class="safe">{{ icon('shield', 10) }} Nothing is written to the CRM until you approve</span>
+    </div>
   </div>
-</header>
-<main>
-  {% with messages = get_flashed_messages(with_categories=true) %}
-    {% for cat, msg in messages %}<div class="flash flash-{{ cat }}">{{ msg }}</div>{% endfor %}
-  {% endwith %}
+
+  {#- ── One band of figures divided by hairlines ── -#}
+  {% set tiles = [
+      ('Website locations', stats.locations_scraped if stats else none, 'Every internal page crawled' ~ (' (directory lists ' ~ stats.directory_claims ~ ')' if stats else ''), ''),
+      ('CRM accounts', stats.crm_accounts if stats else none, 'Read on the last run', ''),
+      ('Clean matches', outs.get('ok') if stats else none, 'Website and CRM already agree', 'good'),
+      ('Pending review', pending_n, 'Proposals waiting for a decision', 'info'),
+      ('Applied', counts.get('applied', 0), 'Approved and written to the CRM', 'good'),
+      ('Rejected', counts.get('rejected', 0), 'Will not be proposed again', ''),
+      ('Needs attention', attention, 'Failed or stale approvals', 'caution'),
+  ] %}
+  <div class="tiles">
+    {% for label, value, hint, tone in tiles %}
+      <div class="tile{{ ' tone-' ~ tone if tone and value }}" title="{{ hint }}">
+        <div class="tile-value tabular">{% if tone == 'caution' and value %}{{ icon('warn', 12) }}{% endif %}{{ '—' if value is none else value }}</div>
+        <div class="tile-label">{{ label }}</div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {#- ── Tabs ── -#}
+  {% set ep = request.endpoint %}
+  {% set cur = request.args.get('status', 'pending') %}
+  <nav class="tabs" aria-label="Sections">
+    {% for key, label in [('pending', 'Pending'), ('applied', 'Applied'), ('rejected', 'Rejected'), ('attention', 'Needs attention'), ('all', 'All')] %}
+      {% set n = attention if key == 'attention' else (counts.values()|sum if key == 'all' else counts.get(key, 0)) %}
+      <a class="tab{{ ' active' if ep == 'index' and cur == key }}" href="{{ url_for('index', status=key) }}">
+        {{ label }}<span class="pill tabular{{ ' pill-warn' if key == 'attention' and n }}{{ ' pill-info' if key == 'pending' and n }}">{{ n }}</span>
+      </a>
+    {% endfor %}
+    <span class="tab-sep" aria-hidden="true"></span>
+    <a class="tab{{ ' active' if ep == 'matches' }}" href="{{ url_for('matches') }}">Website locations<span class="pill tabular">{{ stats.locations_scraped or 0 }}</span></a>
+    <a class="tab{{ ' active' if ep == 'activity' }}" href="{{ url_for('activity') }}">Activity</a>
+  </nav>
+
   {% if last_run and last_run.status == 'failed' %}
-    <div class="flash flash-error">Last run failed: {{ last_run.error }}</div>
+    <div class="banner">{{ icon('warn', 12) }} Last run failed: {{ last_run.error }}</div>
   {% endif %}
-  {% block content %}{% endblock %}
-</main>
-<footer class="muted">Reviewing as <b>{{ reviewer }}</b> · nothing is written to the CRM until you click Approve.</footer>
+
+  <main class="content">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+{#- ── Toasts ── -#}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+    <div class="toasts" role="status" aria-live="polite">
+      {% for cat, msg in messages %}
+        <div class="toast toast-{{ cat }}">
+          <span class="toast-ic">{% if cat == 'ok' %}{{ icon('check', 12) }}{% else %}{{ icon('warn', 12) }}{% endif %}</span>
+          <span class="toast-msg">{{ msg }}</span>
+          <button class="toast-x" type="button" aria-label="Dismiss">{{ icon('x', 10) }}</button>
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endwith %}
+
+<dialog class="modal" id="shortcuts" aria-label="Keyboard shortcuts">
+  <div class="modal-hd"><h3>Keyboard shortcuts</h3><button class="iconbtn" type="button" data-close-dialog aria-label="Close">{{ icon('x', 10) }}</button></div>
+  <div class="modal-body">
+    <table class="keys">
+      <tr><td><kbd>J</kbd> <kbd>K</kbd></td><td>Next / previous proposal (opens it when the panel is open)</td></tr>
+      <tr><td><kbd>Enter</kbd> or <kbd>O</kbd></td><td>Open the highlighted proposal</td></tr>
+      <tr><td><kbd>A</kbd></td><td>Arm <b>Approve</b>: it is focused, then <kbd>Enter</kbd> writes to the CRM</td></tr>
+      <tr><td><kbd>R</kbd></td><td>Arm <b>Reject</b>: it is focused, then <kbd>Enter</kbd> confirms</td></tr>
+      <tr><td><kbd>C</kbd></td><td>Check the open proposal against the CRM (read-only)</td></tr>
+      <tr><td><kbd>X</kbd></td><td>Select the highlighted proposal for a batch decision</td></tr>
+      <tr><td><kbd>/</kbd></td><td>Search</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Close the panel or dialog</td></tr>
+      <tr><td><kbd>?</kbd></td><td>This list</td></tr>
+    </table>
+    <p class="muted small">Nothing is ever written without a deliberate second step: a click on Approve, or Enter on an armed Approve button.</p>
+  </div>
+</dialog>
+
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </body>
 </html>
