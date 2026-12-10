@@ -41,7 +41,7 @@
 {%- endmacro %}
 
 {% macro lane_badge(t, big=false) -%}
-  <span class="badge tone-{{ t.tone }}{{ ' badge-lg' if big }}" title="{{ t.hint }} ({{ t.points }} review point{{ 's' if t.points != 1 }})">
+  <span class="badge lane-{{ t.lane }} tone-{{ t.tone }}{{ ' badge-lg' if big }}" title="{{ t.hint }} ({{ t.points }} review point{{ 's' if t.points != 1 }})">
     <span class="badge-dot" aria-hidden="true"></span>{{ t.label }}
   </span>
 {%- endmacro %}

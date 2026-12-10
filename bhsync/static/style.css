@@ -1,25 +1,26 @@
 /* Bellhaven CRM Sync review app.
-   Visual language follows the Tedlar lead dashboard: warm neutral surfaces divided by hairlines,
-   one inverted primary action, and status colours that always travel with a word or an icon. */
+   Monochrome: black, white and neutral greys only. Hierarchy comes from weight, fill and
+   line style rather than hue, and every status still travels with a word or an icon. */
 
 /* ── Tokens ─────────────────────────────────────────────────────────────── */
 :root {
-  --c-page: #f9f9f7;
-  --c-surface: #fcfcfb;
-  --c-raised: #f2f1ed;
-  --c-hairline: rgba(11, 11, 11, 0.1);
-  --c-t1: #0b0b0b;
-  --c-t2: #52514e;
-  --c-t3: #898781;
-  --c-track: #e1e0d9;
+  --c-page: #fafafa;
+  --c-surface: #ffffff;
+  --c-raised: #f4f4f4;
+  --c-hairline: rgba(0, 0, 0, 0.1);
+  --c-t1: #0a0a0a;
+  --c-t2: #525252;
+  --c-t3: #8a8a8a;
+  --c-track: #e2e2e2;
 
-  --c-good: #0ca30c;
-  --c-warning: #fab219;
-  --c-caution: #ec835a;
-  --c-critical: #d03b3b;
-  --c-info: #2a78d6;
+  /* Status "colours" are grey shades: darkest = needs attention, lightest = done. */
+  --c-good: #6b6b6b;
+  --c-warning: #5a5a5a;
+  --c-caution: #1a1a1a;
+  --c-critical: #0a0a0a;
+  --c-info: #404040;
 
-  --c-invert-bg: #0b0b0b;
+  --c-invert-bg: #0a0a0a;
   --c-invert-fg: #ffffff;
 
   --c-scrim: rgba(0, 0, 0, 0.28);
@@ -29,17 +30,21 @@
 }
 
 .dark {
-  --c-page: #0d0d0d;
-  --c-surface: #1a1a19;
-  --c-raised: #232322;
+  --c-page: #0a0a0a;
+  --c-surface: #141414;
+  --c-raised: #1e1e1e;
   --c-hairline: rgba(255, 255, 255, 0.1);
-  --c-t1: #ffffff;
-  --c-t2: #c3c2b7;
-  --c-t3: #898781;
-  --c-track: #2c2c2a;
-  --c-info: #3987e5;
-  --c-invert-bg: #ffffff;
-  --c-invert-fg: #0b0b0b;
+  --c-t1: #fafafa;
+  --c-t2: #bdbdbd;
+  --c-t3: #858585;
+  --c-track: #2b2b2b;
+  --c-good: #a3a3a3;
+  --c-warning: #b5b5b5;
+  --c-caution: #ededed;
+  --c-critical: #ffffff;
+  --c-info: #cfcfcf;
+  --c-invert-bg: #fafafa;
+  --c-invert-fg: #0a0a0a;
   --c-scrim: rgba(0, 0, 0, 0.5);
   --c-shadow: rgba(0, 0, 0, 0.5);
   color-scheme: dark;
@@ -484,3 +489,31 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ── Monochrome adjustments ─────────────────────────────────────────────── */
+/* Places where a hue carried meaning get an equivalent in weight, fill or line style. */
+::selection { background: var(--c-invert-bg); color: var(--c-invert-fg); }
+a { color: var(--c-t1); }
+.row-title:hover, .idlink:hover { color: var(--c-t1); text-decoration: underline; }
+.err { font-weight: 600; }
+.banner { background: var(--c-invert-bg); color: var(--c-invert-fg); }
+.btn:focus-visible, .iconbtn:focus-visible, .chip:focus-visible { outline-color: var(--c-t1); }
+.btn.armed { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-t1) 30%, transparent); }
+.row.is-cursor { box-shadow: inset 2px 0 0 var(--c-t1); }
+.strip-meta .safe { color: var(--c-t2); }
+.tile.tone-good .tile-value, .tile.tone-caution .tile-value, .tile.tone-info .tile-value { color: var(--c-t1); }
+.stake-ar { color: var(--c-t1); font-weight: 700; }
+.code .verb { color: var(--c-invert-fg); }
+
+/* Diff: the current value recedes, the proposed value stands out. */
+.before { color: var(--c-t3); background: none; text-decoration-color: var(--c-t3); }
+.after { color: var(--c-t1); background: color-mix(in srgb, var(--c-t1) 7%, transparent); }
+
+/* Review lanes: solid = careful, outlined = standard, dashed = quick check. */
+.badge.lane-careful { background: var(--c-invert-bg); color: var(--c-invert-fg); border-color: var(--c-invert-bg); }
+.badge.lane-careful .badge-dot { background: var(--c-invert-fg); }
+.badge.lane-standard { background: transparent; color: var(--c-t1); border-color: color-mix(in srgb, var(--c-t1) 45%, transparent); }
+.badge.lane-quick { background: transparent; color: var(--c-t2); border-style: dashed; border-color: color-mix(in srgb, var(--c-t1) 35%, transparent); }
+
+/* Billing hold: a heavy rule on the left instead of an amber tint. */
+.sop-protected { border-left: 3px solid var(--c-t1); }
